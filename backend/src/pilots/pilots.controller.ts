@@ -1,6 +1,8 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { UserRole } from '@prisma/client';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { Roles } from '../common/decorators/roles.decorator';
 import { AuthenticatedUser } from '../common/interfaces/jwt-payload.interface';
 import { CreateCertificationDto, CreatePilotDto, UpdatePilotDto } from './pilots.dto';
 import { PilotsService } from './pilots.service';
@@ -18,6 +20,7 @@ export class PilotsController {
   }
 
   @Post()
+  @Roles(UserRole.OWNER, UserRole.ADMIN)
   @ApiOperation({ summary: 'Create a pilot record' })
   create(@CurrentUser() user: AuthenticatedUser, @Body() dto: CreatePilotDto) {
     return this.pilotsService.create(user.orgId, dto);
@@ -30,12 +33,14 @@ export class PilotsController {
   }
 
   @Patch(':id')
+  @Roles(UserRole.OWNER, UserRole.ADMIN)
   @ApiOperation({ summary: 'Update a pilot record' })
   update(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Body() dto: UpdatePilotDto) {
     return this.pilotsService.update(user.orgId, id, dto);
   }
 
   @Delete(':id')
+  @Roles(UserRole.OWNER, UserRole.ADMIN)
   @ApiOperation({ summary: 'Delete a pilot record' })
   delete(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
     return this.pilotsService.delete(user.orgId, id);
@@ -48,6 +53,7 @@ export class PilotsController {
   }
 
   @Post(':id/certifications')
+  @Roles(UserRole.OWNER, UserRole.ADMIN)
   @ApiOperation({ summary: 'Add a certification to a pilot' })
   addCertification(
     @CurrentUser() user: AuthenticatedUser,
@@ -55,5 +61,16 @@ export class PilotsController {
     @Body() dto: CreateCertificationDto,
   ) {
     return this.pilotsService.addCertification(user.orgId, id, dto);
+  }
+
+  @Delete(':id/certifications/:certId')
+  @Roles(UserRole.OWNER, UserRole.ADMIN)
+  @ApiOperation({ summary: 'Delete a pilot certification' })
+  deleteCertification(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Param('certId') certId: string,
+  ) {
+    return this.pilotsService.deleteCertification(user.orgId, id, certId);
   }
 }

@@ -1,4 +1,4 @@
-import { AircraftStatus } from '@prisma/client';
+import { AircraftStatus, EquipageType } from '@prisma/client';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsDateString, IsEnum, IsOptional, IsString } from 'class-validator';
 
@@ -33,6 +33,16 @@ export class CreateAircraftDto {
   @IsOptional()
   @IsEnum(AircraftStatus)
   status?: AircraftStatus;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  remoteIdSerial?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  daaSystem?: string;
 }
 
 export class UpdateAircraftDto {
@@ -70,4 +80,49 @@ export class UpdateAircraftDto {
   @IsOptional()
   @IsEnum(AircraftStatus)
   status?: AircraftStatus;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  remoteIdSerial?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  daaSystem?: string;
+}
+
+export class CreateEquipageDto {
+  @ApiProperty({ enum: EquipageType })
+  @IsEnum(EquipageType)
+  type!: EquipageType;
+
+  @ApiProperty()
+  @IsString()
+  name!: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  serialNumber?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  manufacturer?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsDateString()
+  installedAt?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsDateString()
+  expiresAt?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  notes?: string;
 }

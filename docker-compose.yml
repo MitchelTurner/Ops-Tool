@@ -10,6 +10,11 @@ services:
       - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U opsdrone -d opsdrone"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
   redis:
     image: redis:7-alpine
@@ -19,20 +24,25 @@ services:
   backend:
     build: ./backend
     environment:
-      DATABASE_URL: ******postgres:5432/opsdrone?schema=public
+      DATABASE_URL: postgresql://opsdrone:opsdrone@postgres:5432/opsdrone?schema=public
       REDIS_HOST: redis
       REDIS_PORT: 6379
-      JWT_SECRET: change-me-in-production
+      JWT_SECRET: ${JWT_SECRET:-dev-only-change-me}
+      JWT_EXPIRES_IN: 15m
+      REFRESH_TOKEN_DAYS: 30
       NODE_ENV: development
       FRONTEND_URL: http://localhost:5173
     ports:
       - "3000:3000"
     depends_on:
-      - postgres
-      - redis
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
     volumes:
       - ./backend:/app
       - /app/node_modules
+      - uploads:/app/uploads
 
   frontend:
     build: ./frontend
@@ -46,3 +56,4 @@ services:
 
 volumes:
   pgdata:
+  uploads:

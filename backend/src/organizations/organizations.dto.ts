@@ -1,15 +1,26 @@
-import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsEnum, IsOptional, IsString } from 'class-validator';
-import { Plan } from '@prisma/client';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { UserRole } from '@prisma/client';
+import { IsEmail, IsEnum, IsOptional, IsString } from 'class-validator';
 
 export class UpdateOrganizationDto {
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
   name?: string;
+}
 
-  @ApiPropertyOptional({ enum: Plan })
-  @IsOptional()
-  @IsEnum(Plan)
-  plan?: Plan;
+export class InviteUserDto {
+  @ApiProperty()
+  @IsEmail()
+  email!: string;
+
+  @ApiProperty({ enum: [UserRole.ADMIN, UserRole.VIEWER] })
+  @IsEnum(UserRole)
+  role!: UserRole;
+}
+
+export class UpdateMemberRoleDto {
+  @ApiProperty({ enum: UserRole })
+  @IsEnum(UserRole)
+  role!: UserRole;
 }

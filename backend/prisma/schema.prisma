@@ -61,6 +61,61 @@ enum DocumentCategory {
   OTHER
 }
 
+enum AuthorizationType {
+  PART_108
+  WAIVER
+  COA
+  OTHER
+}
+
+enum AuthorizationStatus {
+  ACTIVE
+  EXPIRED
+  SUSPENDED
+  REVOKED
+  PENDING
+}
+
+enum IncidentSeverity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum IncidentStatus {
+  OPEN
+  UNDER_REVIEW
+  CLOSED
+}
+
+enum EquipageType {
+  REMOTE_ID
+  DAA
+  ADS_B
+  PARACHUTE
+  LIGHTING
+  OTHER
+}
+
+enum InviteStatus {
+  PENDING
+  ACCEPTED
+  REVOKED
+  EXPIRED
+}
+
+enum AuditAction {
+  CREATE
+  UPDATE
+  DELETE
+  SOFT_DELETE
+  AMEND
+  LOGIN
+  INVITE
+  EXPORT
+}
+
 model Organization {
   id               String              @id @default(cuid())
   name             String
@@ -76,20 +131,62 @@ model Organization {
   maintenance      MaintenanceRecord[]
   pilots           Pilot[]
   documents        Document[]
+  authorizations   Authorization[]
+  incidents        Incident[]
+  invites          OrgInvite[]
+  auditLogs        AuditLog[]
+  refreshTokens    RefreshToken[]
+  checklistTemplates ChecklistTemplate[]
 }
 
 model User {
+  id            String         @id @default(cuid())
+  email         String         @unique
+  passwordHash  String
+  name          String
+  role          UserRole       @default(OWNER)
+  orgId         String
+  organization  Organization   @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  refreshTokens RefreshToken[]
+  auditLogs     AuditLog[]
+  invitesSent   OrgInvite[]    @relation("InviteSender")
+
+  @@index([orgId])
+}
+
+model RefreshToken {
+  id        String       @id @default(cuid())
+  tokenHash String       @unique
+  userId    String
+  orgId     String
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime     @default(now())
+
+  @@index([userId])
+  @@index([orgId])
+}
+
+model OrgInvite {
   id           String       @id @default(cuid())
-  email        String       @unique
-  passwordHash String
-  name         String
-  role         UserRole     @default(OWNER)
   orgId        String
   organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  email        String
+  role         UserRole     @default(VIEWER)
+  tokenHash    String       @unique
+  status       InviteStatus @default(PENDING)
+  invitedById  String
+  invitedBy    User         @relation("InviteSender", fields: [invitedById], references: [id], onDelete: Cascade)
+  expiresAt    DateTime
+  acceptedAt   DateTime?
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @updatedAt
 
-  @@index([orgId])
+  @@index([orgId, email])
 }
 
 model Aircraft {
@@ -103,38 +200,96 @@ model Aircraft {
   nickname           String?
   purchaseDate       DateTime?
   status             AircraftStatus      @default(ACTIVE)
+  remoteIdSerial     String?
+  daaSystem          String?
   createdAt          DateTime            @default(now())
   updatedAt          DateTime            @updatedAt
+  deletedAt          DateTime?
   flightLogs         FlightLog[]
   maintenanceRecords MaintenanceRecord[]
+  equipage           AircraftEquipage[]
+  incidents          Incident[]
 
+  @@unique([orgId, serialNumber])
+  @@unique([orgId, registrationNumber])
   @@index([orgId])
 }
 
+model AircraftEquipage {
+  id          String       @id @default(cuid())
+  aircraftId  String
+  aircraft    Aircraft     @relation(fields: [aircraftId], references: [id], onDelete: Cascade)
+  type        EquipageType
+  name        String
+  serialNumber String?
+  manufacturer String?
+  installedAt DateTime?
+  expiresAt   DateTime?
+  notes       String?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  @@index([aircraftId])
+}
+
+model Authorization {
+  id              String              @id @default(cuid())
+  orgId           String
+  organization    Organization        @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  type            AuthorizationType
+  status          AuthorizationStatus @default(ACTIVE)
+  approvalNumber  String
+  title           String
+  description     String?
+  geographicBounds String?
+  maxAltitudeFt   Float?
+  conditions      String?
+  effectiveAt     DateTime
+  expiresAt       DateTime?
+  documentId      String?
+  document        Document?           @relation(fields: [documentId], references: [id], onDelete: SetNull)
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+  flightLogs      FlightLog[]
+
+  @@index([orgId])
+  @@index([orgId, status])
+}
+
 model FlightLog {
-  id                 String        @id @default(cuid())
-  orgId              String
-  aircraftId         String
-  pilotId            String?
-  organization       Organization  @relation(fields: [orgId], references: [id], onDelete: Cascade)
-  aircraft           Aircraft      @relation(fields: [aircraftId], references: [id], onDelete: Cascade)
-  pilot              Pilot?        @relation(fields: [pilotId], references: [id], onDelete: SetNull)
-  date               DateTime
-  location           String
-  flightType         FlightType
-  duration           Int
-  distance           Float?
-  maxAltitude        Float?
-  purpose            String
-  notes              String?
-  incidentReport     String?
-  remoteIdBroadcasting Boolean     @default(false)
-  weatherConditions  String?
-  createdAt          DateTime      @default(now())
-  updatedAt          DateTime      @updatedAt
+  id                   String         @id @default(cuid())
+  orgId                String
+  aircraftId           String
+  pilotId              String?
+  authorizationId      String?
+  organization         Organization   @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  aircraft             Aircraft       @relation(fields: [aircraftId], references: [id], onDelete: Restrict)
+  pilot                Pilot?         @relation(fields: [pilotId], references: [id], onDelete: SetNull)
+  authorization        Authorization? @relation(fields: [authorizationId], references: [id], onDelete: SetNull)
+  date                 DateTime
+  location             String
+  flightType           FlightType
+  duration             Int
+  distance             Float?
+  maxAltitude          Float?
+  purpose              String
+  notes                String?
+  amendments           String?
+  incidentReport       String?
+  remoteIdBroadcasting Boolean        @default(false)
+  weatherConditions    String?
+  preFlightChecklist   Json?
+  postFlightChecklist  Json?
+  createdAt            DateTime       @default(now())
+  updatedAt            DateTime       @updatedAt
+  deletedAt            DateTime?
+  deletedReason        String?
+  incidents            Incident[]
 
   @@index([orgId, aircraftId])
+  @@index([orgId, date])
   @@index([pilotId])
+  @@index([authorizationId])
 }
 
 model MaintenanceRecord {
@@ -157,57 +312,115 @@ model MaintenanceRecord {
 }
 
 model Pilot {
-  id                    String               @id @default(cuid())
-  orgId                 String
-  organization          Organization         @relation(fields: [orgId], references: [id], onDelete: Cascade)
-  name                  String
-  email                 String
-  phone                 String?
-  part107CertNumber     String?
-  part107ExpiresAt      DateTime?
-  medicalExpiresAt      DateTime?
-  trainingCompletedAt   DateTime?
-  recurrentTrainingDue  DateTime?
-  flightReviewDue       DateTime?
-  notes                 String?
-  status                PilotStatus          @default(ACTIVE)
-  createdAt             DateTime             @default(now())
-  updatedAt             DateTime             @updatedAt
-  flightLogs            FlightLog[]
-  certifications        PilotCertification[]
+  id                   String               @id @default(cuid())
+  orgId                String
+  organization         Organization         @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  name                 String
+  email                String
+  phone                String?
+  part107CertNumber    String?
+  part107ExpiresAt     DateTime?
+  medicalExpiresAt     DateTime?
+  trainingCompletedAt  DateTime?
+  recurrentTrainingDue DateTime?
+  flightReviewDue      DateTime?
+  notes                String?
+  status               PilotStatus          @default(ACTIVE)
+  createdAt            DateTime             @default(now())
+  updatedAt            DateTime             @updatedAt
+  flightLogs           FlightLog[]
+  certifications       PilotCertification[]
+  incidents            Incident[]
 
+  @@unique([orgId, email])
   @@index([orgId])
 }
 
 model PilotCertification {
-  id           String   @id @default(cuid())
-  pilotId       String
-  pilot         Pilot    @relation(fields: [pilotId], references: [id], onDelete: Cascade)
-  type          String
-  certNumber    String?
-  issuedAt      DateTime?
-  expiresAt     DateTime?
-  issuingBody   String?
-  documentUrl   String?
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  id          String    @id @default(cuid())
+  pilotId     String
+  pilot       Pilot     @relation(fields: [pilotId], references: [id], onDelete: Cascade)
+  type        String
+  certNumber  String?
+  issuedAt    DateTime?
+  expiresAt   DateTime?
+  issuingBody String?
+  documentUrl String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
 
   @@index([pilotId])
 }
 
 model Document {
-  id          String           @id @default(cuid())
-  orgId       String
-  organization Organization    @relation(fields: [orgId], references: [id], onDelete: Cascade)
-  category    DocumentCategory
-  name        String
-  description String?
-  fileUrl     String
-  fileSize    Int?
-  mimeType    String?
-  expiresAt   DateTime?
-  createdAt   DateTime         @default(now())
-  updatedAt   DateTime         @updatedAt
+  id             String           @id @default(cuid())
+  orgId          String
+  organization   Organization     @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  category       DocumentCategory
+  name           String
+  description    String?
+  fileUrl        String
+  fileSize       Int?
+  mimeType       String?
+  expiresAt      DateTime?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  authorizations Authorization[]
 
   @@index([orgId])
+}
+
+model Incident {
+  id           String           @id @default(cuid())
+  orgId        String
+  organization Organization     @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  flightLogId  String?
+  flightLog    FlightLog?       @relation(fields: [flightLogId], references: [id], onDelete: SetNull)
+  aircraftId   String?
+  aircraft     Aircraft?        @relation(fields: [aircraftId], references: [id], onDelete: SetNull)
+  pilotId      String?
+  pilot        Pilot?           @relation(fields: [pilotId], references: [id], onDelete: SetNull)
+  title        String
+  description  String
+  severity     IncidentSeverity @default(MEDIUM)
+  status       IncidentStatus   @default(OPEN)
+  occurredAt   DateTime
+  resolvedAt   DateTime?
+  correctiveActions String?
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+
+  @@index([orgId])
+  @@index([flightLogId])
+}
+
+model ChecklistTemplate {
+  id           String       @id @default(cuid())
+  orgId        String
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  name         String
+  phase        String
+  items        Json
+  isDefault    Boolean      @default(false)
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  @@index([orgId])
+}
+
+model AuditLog {
+  id           String       @id @default(cuid())
+  orgId        String
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  userId       String?
+  user         User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  action       AuditAction
+  entityType   String
+  entityId     String?
+  summary      String
+  metadata     Json?
+  createdAt    DateTime     @default(now())
+
+  @@index([orgId, createdAt])
+  @@index([entityType, entityId])
 }

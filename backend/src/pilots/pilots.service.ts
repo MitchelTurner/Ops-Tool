@@ -87,6 +87,16 @@ export class PilotsService {
     });
   }
 
+  async deleteCertification(orgId: string, pilotId: string, certificationId: string) {
+    await this.getById(orgId, pilotId);
+    const certification = await this.prisma.pilotCertification.findFirst({
+      where: { id: certificationId, pilotId },
+    });
+    if (!certification) throw new NotFoundException('Certification not found.');
+    await this.prisma.pilotCertification.delete({ where: { id: certificationId } });
+    return { success: true };
+  }
+
   private mapPilotUpdate(dto: UpdatePilotDto) {
     return {
       name: dto.name,

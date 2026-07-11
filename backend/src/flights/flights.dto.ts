@@ -1,7 +1,35 @@
 import { FlightType } from '@prisma/client';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsBoolean, IsDateString, IsEnum, IsNumber, IsOptional, IsString, Min } from 'class-validator';
+import {
+  IsArray,
+  IsBoolean,
+  IsDateString,
+  IsEnum,
+  IsNumber,
+  IsOptional,
+  IsString,
+  Min,
+  ValidateNested,
+} from 'class-validator';
 import { Type } from 'class-transformer';
+
+export class ChecklistItemDto {
+  @ApiProperty()
+  @IsString()
+  id!: string;
+
+  @ApiProperty()
+  @IsString()
+  label!: string;
+
+  @ApiProperty()
+  @IsBoolean()
+  required!: boolean;
+
+  @ApiProperty()
+  @IsBoolean()
+  checked!: boolean;
+}
 
 export class CreateFlightLogDto {
   @ApiProperty()
@@ -12,6 +40,11 @@ export class CreateFlightLogDto {
   @IsOptional()
   @IsString()
   pilotId?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  authorizationId?: string;
 
   @ApiProperty()
   @IsDateString()
@@ -67,76 +100,30 @@ export class CreateFlightLogDto {
   @IsOptional()
   @IsString()
   weatherConditions?: string;
+
+  @ApiPropertyOptional({ type: [ChecklistItemDto] })
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => ChecklistItemDto)
+  preFlightChecklist?: ChecklistItemDto[];
+
+  @ApiPropertyOptional({ type: [ChecklistItemDto] })
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => ChecklistItemDto)
+  postFlightChecklist?: ChecklistItemDto[];
 }
 
-export class UpdateFlightLogDto {
-  @ApiPropertyOptional()
-  @IsOptional()
+export class AmendFlightLogDto {
+  @ApiProperty()
   @IsString()
-  aircraftId?: string;
+  amendment!: string;
+}
 
-  @ApiPropertyOptional()
-  @IsOptional()
+export class SoftDeleteFlightDto {
+  @ApiProperty()
   @IsString()
-  pilotId?: string;
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsDateString()
-  date?: string;
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsString()
-  location?: string;
-
-  @ApiPropertyOptional({ enum: FlightType })
-  @IsOptional()
-  @IsEnum(FlightType)
-  flightType?: FlightType;
-
-  @ApiPropertyOptional()
-  @Type(() => Number)
-  @IsOptional()
-  @IsNumber()
-  @Min(1)
-  duration?: number;
-
-  @ApiPropertyOptional()
-  @Type(() => Number)
-  @IsOptional()
-  @IsNumber()
-  distance?: number;
-
-  @ApiPropertyOptional()
-  @Type(() => Number)
-  @IsOptional()
-  @IsNumber()
-  maxAltitude?: number;
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsString()
-  purpose?: string;
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsString()
-  notes?: string;
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsString()
-  incidentReport?: string;
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @Type(() => Boolean)
-  @IsBoolean()
-  remoteIdBroadcasting?: boolean;
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsString()
-  weatherConditions?: string;
+  reason!: string;
 }

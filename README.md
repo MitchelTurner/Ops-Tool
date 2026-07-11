@@ -1,32 +1,35 @@
 # Ops Tool
 
-Ops Tool is a full-stack drone compliance and operations workspace for organizations that need aircraft records, pilot currency tracking, maintenance history, document retention, CSV telemetry imports, and FAA-style audit package generation.
+Ops Tool is a full-stack drone compliance and operations workspace for organizations that need aircraft records, pilot currency tracking, maintenance history, document retention, CSV telemetry imports, Part 108/BVLOS authorizations, incident workflows, and FAA-style audit package generation.
 
 ## Monorepo Structure
 
-- `backend/` – NestJS API with Prisma/Postgres, JWT auth, Stripe billing, BullMQ alerts, CSV imports, and PDF audit export
+- `backend/` – NestJS API with Prisma/Postgres, JWT + refresh tokens, RBAC, Stripe billing, BullMQ alerts, CSV imports, and PDF audit export
 - `frontend/` – React + Vite + Tailwind app with protected routes, React Query, dashboards, forms, charts, and file upload flows
-- `docker-compose.yml` – local Postgres, Redis, backend, and frontend orchestration
+- `docker-compose.yml` – local Postgres, Redis, backend, and frontend orchestration (runs Prisma migrations on backend boot)
 
 ## Features
 
-- Multi-tenant organizations with JWT-secured API access
-- Fleet management for aircraft lifecycle, registrations, and usage
-- Flight logging with manual entry and DJI/Autel CSV import support
-- Pilot roster with Part 107 / recurrent training tracking and certifications
+- Multi-tenant organizations with JWT + refresh-token auth and role-based access (OWNER / ADMIN / VIEWER)
+- Team invites and member role management
+- Fleet management with Remote ID / DAA equipage tracking
+- Flight logging with immutable records, amendment trail, pre/post-flight checklists, and DJI/Autel CSV import
+- Authorization registry (Part 108 / waiver / COA) linked to flights with altitude/expiry validation
+- Incident reporting workflow
+- Pilot roster with Part 107 / medical / recurrent training tracking and certifications
 - Maintenance scheduling and due-date visibility
-- Document vault with expiry alerts and secure upload workflow
-- FAA-style PDF audit package generation with expiring-item highlighting
-- Stripe checkout + billing portal hooks for plan management
-- Daily BullMQ alert processing for upcoming expirations
+- Document vault with authenticated downloads, expiry alerts, and upload size/type limits
+- FAA-style PDF audit package generation with HTML escaping and expiring-item highlighting
+- Stripe checkout + billing portal with plan sync from webhooks
+- Daily BullMQ alert processing for upcoming expirations (pilots, medicals, authorizations, documents, maintenance)
+- Change audit log for compliance traceability
 
 ## Tech Stack
 
 ### Backend
 
-- NestJS
-- Prisma ORM
-- PostgreSQL
+- NestJS + Throttler
+- Prisma ORM + PostgreSQL migrations
 - BullMQ + Redis
 - Puppeteer
 - Stripe
@@ -38,7 +41,7 @@ Ops Tool is a full-stack drone compliance and operations workspace for organizat
 - Vite
 - Tailwind CSS
 - React Query
-- React Hook Form
+- React Hook Form + Zod
 - Recharts
 
 ## Local Setup
@@ -49,12 +52,15 @@ Ops Tool is a full-stack drone compliance and operations workspace for organizat
 docker compose up --build
 ```
 
+The backend container runs `prisma migrate deploy` before starting.
+
 ### 2. Backend setup without Docker
 
 ```bash
 cd backend
 cp .env.example .env
 npm install
+npx prisma migrate deploy
 npm run prisma:generate
 npm run build
 npm run start:dev
@@ -84,19 +90,17 @@ When the backend is running, Swagger documentation is available at:
 Backend values are documented in `backend/.env.example`:
 
 - `DATABASE_URL`
-- `REDIS_HOST`
-- `REDIS_PORT`
-- `JWT_SECRET`
-- `STRIPE_SECRET_KEY`
-- `STRIPE_WEBHOOK_SECRET`
-- `SMTP_HOST`
-- `SMTP_PORT`
-- `SMTP_USER`
-- `SMTP_PASS`
+- `REDIS_HOST` / `REDIS_PORT`
+- `JWT_SECRET` / `JWT_EXPIRES_IN` / `REFRESH_TOKEN_DAYS`
+- `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` / `STRIPE_PRICE_PRO` / `STRIPE_PRICE_ENTERPRISE`
+- `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS`
 - `FRONTEND_URL`
 
 ## Notes
 
-- All primary business endpoints are JWT-protected; Stripe webhooks remain public for signature validation.
-- Uploaded files are stored under `backend/uploads` during local development.
-- Puppeteer is configured for professional PDF export generation in the audit workflow.
+- Mutating endpoints require OWNER or ADMIN; VIEWER is read-only. Flight soft-delete is OWNER-only.
+- Organization `plan` is managed by Stripe webhooks — it cannot be set via the org update API.
+- Uploaded files are stored under `backend/uploads` and served only through authenticated `/api/documents/:id/download`.
+- Flight logs are append-only; use amendments for corrections and soft-delete (with reason) for removal.
+- Rate limiting is enabled globally; auth endpoints have tighter limits.
+- CORS is restricted to `FRONTEND_URL` (plus local Vite defaults).

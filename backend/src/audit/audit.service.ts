@@ -1,6 +1,8 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { AuditAction, Prisma } from '@prisma/client';
 import puppeteer from 'puppeteer';
+import { AuditLogService } from '../common/services/audit-log.service';
+import { escapeHtml } from '../common/utils/html.util';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditExportDto } from './audit.dto';
 import { calculateDaysUntil } from '../common/utils/date.util';
@@ -10,11 +12,12 @@ type AuditOrganization = Prisma.OrganizationGetPayload<{
     aircraft: true;
     pilots: { include: { certifications: true } };
     documents: true;
+    authorizations: true;
   };
 }>;
 
 type AuditFlightLog = Prisma.FlightLogGetPayload<{
-  include: { aircraft: true; pilot: true };
+  include: { aircraft: true; pilot: true; authorization: true };
 }>;
 
 type AuditMaintenanceRecord = Prisma.MaintenanceRecordGetPayload<{
@@ -23,18 +26,22 @@ type AuditMaintenanceRecord = Prisma.MaintenanceRecordGetPayload<{
 
 @Injectable()
 export class AuditService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly auditLog: AuditLogService,
+  ) {}
 
-  async exportAuditPackage(orgId: string, dto: AuditExportDto) {
+  async exportAuditPackage(orgId: string, userId: string, dto: AuditExportDto) {
     const startDate = new Date(dto.startDate);
     const endDate = new Date(dto.endDate);
 
     const organization = await this.prisma.organization.findUnique({
       where: { id: orgId },
       include: {
-        aircraft: { orderBy: { registrationNumber: 'asc' } },
+        aircraft: { where: { deletedAt: null }, orderBy: { registrationNumber: 'asc' } },
         pilots: { include: { certifications: true }, orderBy: { name: 'asc' } },
         documents: { orderBy: { expiresAt: 'asc' } },
+        authorizations: { orderBy: { expiresAt: 'asc' } },
       },
     });
 
@@ -45,8 +52,8 @@ export class AuditService {
     const [flightLogs, maintenanceRecords] = await Promise.all([
       dto.includeFlightLogs !== false
         ? this.prisma.flightLog.findMany({
-            where: { orgId, date: { gte: startDate, lte: endDate } },
-            include: { aircraft: true, pilot: true },
+            where: { orgId, deletedAt: null, date: { gte: startDate, lte: endDate } },
+            include: { aircraft: true, pilot: true, authorization: true },
             orderBy: { date: 'desc' },
           })
         : Promise.resolve([]),
@@ -77,13 +84,23 @@ export class AuditService {
     try {
       const page = await browser.newPage();
       await page.setContent(html, { waitUntil: 'load' });
-      return Buffer.from(
+      const buffer = Buffer.from(
         await page.pdf({
           format: 'A4',
           printBackground: true,
           margin: { top: '18mm', right: '12mm', bottom: '18mm', left: '12mm' },
         }),
       );
+
+      await this.auditLog.create({
+        orgId,
+        userId,
+        action: AuditAction.EXPORT,
+        entityType: 'AuditPackage',
+        summary: `Exported audit package ${startDate.toISOString()} - ${endDate.toISOString()}`,
+      });
+
+      return buffer;
     } finally {
       await browser.close();
     }
@@ -104,6 +121,7 @@ export class AuditService {
     startDate: Date;
     endDate: Date;
   }) {
+    const e = escapeHtml;
     const fmt = (date?: Date | null) => (date ? new Date(date).toLocaleDateString() : '—');
     const badge = (date?: Date | null) => {
       const days = calculateDaysUntil(date);
@@ -120,31 +138,32 @@ export class AuditService {
           .map(
             (flight) => `
               <tr>
-                <td>${fmt(flight.date)}</td>
-                <td>${flight.aircraft.registrationNumber}</td>
-                <td>${flight.pilot?.name || 'Unassigned'}</td>
-                <td>${flight.location}</td>
-                <td>${flight.flightType}</td>
-                <td>${flight.duration} min</td>
-                <td>${flight.distance ?? '—'} km</td>
-                <td>${flight.maxAltitude ?? '—'} m</td>
-                <td>${flight.purpose}</td>
+                <td>${e(fmt(flight.date))}</td>
+                <td>${e(flight.aircraft.registrationNumber)}</td>
+                <td>${e(flight.pilot?.name || 'Unassigned')}</td>
+                <td>${e(flight.location)}</td>
+                <td>${e(flight.flightType)}</td>
+                <td>${e(flight.authorization?.approvalNumber || '—')}</td>
+                <td>${e(flight.duration)} min</td>
+                <td>${e(flight.distance ?? '—')} km</td>
+                <td>${e(flight.maxAltitude ?? '—')} m</td>
+                <td>${e(flight.purpose)}</td>
               </tr>`,
           )
           .join('')
-      : '<tr><td colspan="9">No flight logs in selected period.</td></tr>';
+      : '<tr><td colspan="10">No flight logs in selected period.</td></tr>';
 
     const maintenanceRows = maintenanceRecords.length
       ? maintenanceRecords
           .map(
             (record) => `
               <tr>
-                <td>${fmt(record.performedAt)}</td>
-                <td>${record.aircraft.registrationNumber}</td>
-                <td>${record.type}</td>
-                <td>${record.description}</td>
-                <td>${record.performedBy}</td>
-                <td>${fmt(record.nextDueAt)}</td>
+                <td>${e(fmt(record.performedAt))}</td>
+                <td>${e(record.aircraft.registrationNumber)}</td>
+                <td>${e(record.type)}</td>
+                <td>${e(record.description)}</td>
+                <td>${e(record.performedBy)}</td>
+                <td>${e(fmt(record.nextDueAt))}</td>
                 <td>${badge(record.nextDueAt)}</td>
               </tr>`,
           )
@@ -156,50 +175,72 @@ export class AuditService {
           .map(
             (pilot) => `
               <tr>
-                <td>${pilot.name}</td>
-                <td>${pilot.email}</td>
-                <td>${pilot.part107CertNumber || '—'}</td>
-                <td>${fmt(pilot.part107ExpiresAt)}</td>
+                <td>${e(pilot.name)}</td>
+                <td>${e(pilot.email)}</td>
+                <td>${e(pilot.part107CertNumber || '—')}</td>
+                <td>${e(fmt(pilot.part107ExpiresAt))}</td>
                 <td>${badge(pilot.part107ExpiresAt)}</td>
-                <td>${fmt(pilot.recurrentTrainingDue)}</td>
+                <td>${e(fmt(pilot.medicalExpiresAt))}</td>
+                <td>${badge(pilot.medicalExpiresAt)}</td>
+                <td>${e(fmt(pilot.recurrentTrainingDue))}</td>
                 <td>${badge(pilot.recurrentTrainingDue)}</td>
-                <td>${pilot.status}</td>
+                <td>${e(pilot.status)}</td>
               </tr>`,
           )
           .join('')
-      : '<tr><td colspan="8">No pilots on file.</td></tr>';
+      : '<tr><td colspan="10">No pilots on file.</td></tr>';
 
     const documentRows = organization.documents.length
       ? organization.documents
           .map(
             (document) => `
               <tr>
-                <td>${document.category}</td>
-                <td>${document.name}</td>
-                <td>${document.mimeType || '—'}</td>
-                <td>${fmt(document.expiresAt)}</td>
+                <td>${e(document.category)}</td>
+                <td>${e(document.name)}</td>
+                <td>${e(document.mimeType || '—')}</td>
+                <td>${e(fmt(document.expiresAt))}</td>
                 <td>${badge(document.expiresAt)}</td>
-                <td>${document.fileUrl}</td>
               </tr>`,
           )
           .join('')
-      : '<tr><td colspan="6">No documents on file.</td></tr>';
+      : '<tr><td colspan="5">No documents on file.</td></tr>';
 
     const aircraftRows = organization.aircraft.length
       ? organization.aircraft
           .map(
             (aircraft) => `
               <tr>
-                <td>${aircraft.registrationNumber}</td>
-                <td>${aircraft.make} ${aircraft.model}</td>
-                <td>${aircraft.serialNumber}</td>
-                <td>${aircraft.nickname || '—'}</td>
-                <td>${aircraft.status}</td>
-                <td>${fmt(aircraft.purchaseDate)}</td>
+                <td>${e(aircraft.registrationNumber)}</td>
+                <td>${e(`${aircraft.make} ${aircraft.model}`)}</td>
+                <td>${e(aircraft.serialNumber)}</td>
+                <td>${e(aircraft.nickname || '—')}</td>
+                <td>${e(aircraft.remoteIdSerial || '—')}</td>
+                <td>${e(aircraft.daaSystem || '—')}</td>
+                <td>${e(aircraft.status)}</td>
+                <td>${e(fmt(aircraft.purchaseDate))}</td>
               </tr>`,
           )
           .join('')
-      : '<tr><td colspan="6">No aircraft on file.</td></tr>';
+      : '<tr><td colspan="8">No aircraft on file.</td></tr>';
+
+    const authRows = organization.authorizations.length
+      ? organization.authorizations
+          .map(
+            (auth) => `
+              <tr>
+                <td>${e(auth.type)}</td>
+                <td>${e(auth.approvalNumber)}</td>
+                <td>${e(auth.title)}</td>
+                <td>${e(auth.status)}</td>
+                <td>${e(auth.geographicBounds || '—')}</td>
+                <td>${e(auth.maxAltitudeFt ?? '—')}</td>
+                <td>${e(fmt(auth.effectiveAt))}</td>
+                <td>${e(fmt(auth.expiresAt))}</td>
+                <td>${badge(auth.expiresAt)}</td>
+              </tr>`,
+          )
+          .join('')
+      : '<tr><td colspan="9">No authorizations on file.</td></tr>';
 
     return `<!DOCTYPE html>
 <html>
@@ -234,13 +275,13 @@ export class AuditService {
     <div>
       <div class="logo">LOGO</div>
       <p class="cover-title">FAA Compliance Audit Package</p>
-      <h1 style="margin-top:18px; font-size:30px;">${organization.name}</h1>
+      <h1 style="margin-top:18px; font-size:30px;">${e(organization.name)}</h1>
       <p class="subtle" style="margin-top:16px; font-size:15px;">Prepared for operational readiness, internal QA, and regulatory review.</p>
     </div>
     <div>
-      <p><strong>Report period:</strong> ${fmt(startDate)} - ${fmt(endDate)}</p>
-      <p><strong>Generated:</strong> ${fmt(new Date())}</p>
-      <p><strong>Plan:</strong> ${organization.plan}</p>
+      <p><strong>Report period:</strong> ${e(fmt(startDate))} - ${e(fmt(endDate))}</p>
+      <p><strong>Generated:</strong> ${e(fmt(new Date()))}</p>
+      <p><strong>Plan:</strong> ${e(organization.plan)}</p>
     </div>
   </section>
 
@@ -249,7 +290,7 @@ export class AuditService {
     <div class="summary-grid">
       <div class="summary-card"><strong>Aircraft</strong><br/>${organization.aircraft.length}</div>
       <div class="summary-card"><strong>Pilots</strong><br/>${organization.pilots.length}</div>
-      <div class="summary-card"><strong>Documents</strong><br/>${organization.documents.length}</div>
+      <div class="summary-card"><strong>Authorizations</strong><br/>${organization.authorizations.length}</div>
       <div class="summary-card"><strong>Flights in Period</strong><br/>${flightLogs.length}</div>
     </div>
     <p class="footer-note">Items with near-term expiration or overdue status are color-coded for rapid review.</p>
@@ -258,18 +299,26 @@ export class AuditService {
   <section class="section">
     <h2>Aircraft Registry</h2>
     <table>
-      <thead><tr><th>FAA Registration</th><th>Aircraft</th><th>Serial Number</th><th>Nickname</th><th>Status</th><th>Purchase Date</th></tr></thead>
+      <thead><tr><th>FAA Registration</th><th>Aircraft</th><th>Serial Number</th><th>Nickname</th><th>Remote ID</th><th>DAA</th><th>Status</th><th>Purchase Date</th></tr></thead>
       <tbody>${aircraftRows}</tbody>
     </table>
   </section>
 
-  ${dto.includeFlightLogs === false ? '' : `<section class="section"><h2>Flight Logs</h2><table><thead><tr><th>Date</th><th>Aircraft</th><th>Pilot</th><th>Location</th><th>Type</th><th>Duration</th><th>Distance</th><th>Max Altitude</th><th>Purpose</th></tr></thead><tbody>${flightRows}</tbody></table></section>`}
+  <section class="section">
+    <h2>Authorizations / Waivers / COAs</h2>
+    <table>
+      <thead><tr><th>Type</th><th>Approval #</th><th>Title</th><th>Status</th><th>Bounds</th><th>Max Alt (ft)</th><th>Effective</th><th>Expires</th><th>Status</th></tr></thead>
+      <tbody>${authRows}</tbody>
+    </table>
+  </section>
+
+  ${dto.includeFlightLogs === false ? '' : `<section class="section"><h2>Flight Logs</h2><table><thead><tr><th>Date</th><th>Aircraft</th><th>Pilot</th><th>Location</th><th>Type</th><th>Authorization</th><th>Duration</th><th>Distance</th><th>Max Altitude</th><th>Purpose</th></tr></thead><tbody>${flightRows}</tbody></table></section>`}
 
   ${dto.includeMaintenance === false ? '' : `<section class="section"><h2>Maintenance Records</h2><table><thead><tr><th>Performed</th><th>Aircraft</th><th>Type</th><th>Description</th><th>Performed By</th><th>Next Due</th><th>Status</th></tr></thead><tbody>${maintenanceRows}</tbody></table></section>`}
 
-  ${dto.includePilots === false ? '' : `<section class="section"><h2>Pilot Currency Status</h2><table><thead><tr><th>Pilot</th><th>Email</th><th>Part 107 Cert</th><th>Part 107 Expiry</th><th>Status</th><th>Recurrent Due</th><th>Training Status</th><th>Account Status</th></tr></thead><tbody>${pilotRows}</tbody></table></section>`}
+  ${dto.includePilots === false ? '' : `<section class="section"><h2>Pilot Currency Status</h2><table><thead><tr><th>Pilot</th><th>Email</th><th>Part 107 Cert</th><th>Part 107 Expiry</th><th>Status</th><th>Medical</th><th>Medical Status</th><th>Recurrent Due</th><th>Training Status</th><th>Account Status</th></tr></thead><tbody>${pilotRows}</tbody></table></section>`}
 
-  ${dto.includeDocuments === false ? '' : `<section class="section"><h2>Document Vault Summary</h2><table><thead><tr><th>Category</th><th>Name</th><th>MIME Type</th><th>Expires</th><th>Status</th><th>Stored Path</th></tr></thead><tbody>${documentRows}</tbody></table></section>`}
+  ${dto.includeDocuments === false ? '' : `<section class="section"><h2>Document Vault Summary</h2><table><thead><tr><th>Category</th><th>Name</th><th>MIME Type</th><th>Expires</th><th>Status</th></tr></thead><tbody>${documentRows}</tbody></table></section>`}
 </body>
 </html>`;
   }

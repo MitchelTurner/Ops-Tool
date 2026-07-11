@@ -48,6 +48,7 @@ export class JobsProcessor implements OnModuleInit, OnModuleDestroy {
         pilots: { include: { certifications: true } },
         documents: true,
         maintenance: { include: { aircraft: true } },
+        authorizations: true,
       },
     });
 
@@ -55,6 +56,7 @@ export class JobsProcessor implements OnModuleInit, OnModuleDestroy {
       const pilotAlerts = organization.pilots.flatMap((pilot) => {
         const items = [
           { label: `${pilot.name} Part 107`, date: pilot.part107ExpiresAt },
+          { label: `${pilot.name} medical`, date: pilot.medicalExpiresAt },
           { label: `${pilot.name} recurrent training`, date: pilot.recurrentTrainingDue },
           { label: `${pilot.name} flight review`, date: pilot.flightReviewDue },
           ...pilot.certifications.map((cert) => ({ label: `${pilot.name} ${cert.type}`, date: cert.expiresAt })),
@@ -63,6 +65,14 @@ export class JobsProcessor implements OnModuleInit, OnModuleDestroy {
           .map((item) => ({ ...item, days: calculateDaysUntil(item.date) }))
           .filter((item) => item.days !== null && item.days <= 90);
       });
+
+      const authorizationAlerts = organization.authorizations
+        .map((auth) => ({
+          label: `${auth.type}: ${auth.approvalNumber}`,
+          date: auth.expiresAt,
+          days: calculateDaysUntil(auth.expiresAt),
+        }))
+        .filter((item) => item.days !== null && item.days <= 90);
 
       const documentAlerts = organization.documents
         .map((document) => ({ label: `${document.category}: ${document.name}`, date: document.expiresAt, days: calculateDaysUntil(document.expiresAt) }))
@@ -76,7 +86,7 @@ export class JobsProcessor implements OnModuleInit, OnModuleDestroy {
         }))
         .filter((item) => item.days !== null && item.days <= 90);
 
-      const alerts = [...pilotAlerts, ...documentAlerts, ...maintenanceAlerts]
+      const alerts = [...pilotAlerts, ...authorizationAlerts, ...documentAlerts, ...maintenanceAlerts]
         .filter((item) => item.days !== null)
         .sort((a, b) => (a.days as number) - (b.days as number));
 
