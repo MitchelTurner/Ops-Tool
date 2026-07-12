@@ -33,7 +33,7 @@ export const AcceptInvitePage = () => {
     try {
       await acceptInvite({ token, name: values.name, password: values.password });
       toast.success('Welcome to the team');
-      navigate('/');
+      navigate('/dashboard');
     } catch (error: any) {
       toast.error(error.response?.data?.message || 'Unable to accept invite');
     }

@@ -1,11 +1,12 @@
 import axios, { type AxiosError, type InternalAxiosRequestConfig } from 'axios';
+import { API_BASE_URL } from './config';
 
 const TOKEN_KEY = 'ops-tool-token';
 const REFRESH_KEY = 'ops-tool-refresh';
 const AUTH_KEY = 'ops-tool-auth';
 
 const api = axios.create({
-  baseURL: '/api',
+  baseURL: API_BASE_URL,
 });
 
 let refreshPromise: Promise<string | null> | null = null;
@@ -33,7 +34,7 @@ const refreshAccessToken = async (): Promise<string | null> => {
       refreshToken: string;
       user: unknown;
       organization: unknown;
-    }>('/api/auth/refresh', { refreshToken });
+    }>(`${API_BASE_URL}/auth/refresh`, { refreshToken });
 
     localStorage.setItem(TOKEN_KEY, data.accessToken);
     localStorage.setItem(REFRESH_KEY, data.refreshToken);
@@ -90,7 +91,12 @@ api.interceptors.response.use(
       return Promise.reject(error);
     }
 
-    if (error.response?.status === 401 && isAuthEndpoint && !url.includes('/auth/login') && !url.includes('/auth/register')) {
+    if (
+      error.response?.status === 401 &&
+      isAuthEndpoint &&
+      !url.includes('/auth/login') &&
+      !url.includes('/auth/register')
+    ) {
       redirectToLogin();
     }
 

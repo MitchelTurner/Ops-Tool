@@ -72,12 +72,22 @@ Set `DATABASE_URL` to a running Postgres instance and ensure Redis is available 
 
 ```bash
 cd frontend
+cp .env.example .env
 npm install
 npm run build
 npm run dev
 ```
 
 The Vite dev server proxies `/api` requests to `http://localhost:3000`.
+
+### Railway frontend service
+
+1. Create a second Railway service with root directory `frontend`
+2. Set build/start from `frontend/railway.toml` (`npm run build` / `npm run start`)
+3. Set build-time env `VITE_API_BASE_URL` to your backend public URL + `/api`  
+   Example: `https://<backend>.up.railway.app/api`
+4. Set backend `FRONTEND_URL` to the frontend public URL (CORS)
+5. Open the frontend URL → landing page → **Create workspace**
 
 ## API & Swagger
 

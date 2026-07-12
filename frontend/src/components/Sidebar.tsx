@@ -16,7 +16,7 @@ import { NavLink } from 'react-router-dom';
 import { classNames } from '../lib/utils';
 
 const links = [
-  { to: '/', label: 'Dashboard', icon: HomeIcon },
+  { to: '/dashboard', label: 'Dashboard', icon: HomeIcon },
   { to: '/aircraft', label: 'Aircraft', icon: PaperAirplaneIcon },
   { to: '/flights', label: 'Flights', icon: ChartBarSquareIcon },
   { to: '/authorizations', label: 'Authorizations', icon: ShieldCheckIcon },
@@ -65,7 +65,7 @@ export const Sidebar = ({
             <NavLink
               key={link.to}
               to={link.to}
-              end={link.to === '/'}
+              end={link.to === '/dashboard'}
               onClick={onClose}
               className={({ isActive }) =>
                 classNames(

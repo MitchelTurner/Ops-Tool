@@ -46,14 +46,20 @@ services:
       - uploads:/app/uploads
 
   frontend:
-    build: ./frontend
+    build:
+      context: ./frontend
+      args:
+        VITE_API_BASE_URL: /api
     ports:
-      - "5173:5173"
+      - "5173:4173"
+    environment:
+      PORT: 4173
     depends_on:
       - backend
     volumes:
       - ./frontend:/app
       - /app/node_modules
+      - /app/dist
 
 volumes:
   pgdata:
