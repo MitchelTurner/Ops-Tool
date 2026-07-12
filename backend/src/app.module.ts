@@ -15,6 +15,7 @@ import { BillingModule } from './billing/billing.module';
 import { JobsModule } from './jobs/jobs.module';
 import { AuthorizationsModule } from './authorizations/authorizations.module';
 import { IncidentsModule } from './incidents/incidents.module';
+import { HealthModule } from './health/health.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { AuditLogModule } from './common/services/audit-log.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
@@ -51,6 +52,7 @@ import { RolesGuard } from './common/guards/roles.guard';
     }),
     PrismaModule,
     AuditLogModule,
+    HealthModule,
     AuthModule,
     OrganizationsModule,
     AircraftModule,

@@ -21,10 +21,11 @@ RUN apk add --no-cache \
 COPY package*.json ./
 RUN PUPPETEER_SKIP_DOWNLOAD=1 npm install
 COPY . .
-RUN npm run prisma:generate && npm run build
+RUN npm run build
 
 ENV PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium-browser
 ENV PRISMA_CLI_QUERY_ENGINE_TYPE="library"
+ENV NODE_ENV=production
 
 EXPOSE 3000
-CMD ["sh", "-c", "npx prisma migrate deploy && npm run start:dev"]
+CMD ["npm", "run", "start:migrate"]

@@ -4,6 +4,7 @@ import { QueueEvents, Worker } from 'bullmq';
 import { PrismaService } from '../prisma/prisma.service';
 import { calculateDaysUntil } from '../common/utils/date.util';
 import { EmailService } from './email.service';
+import { getRedisConnection } from './redis.util';
 
 @Injectable()
 export class JobsProcessor implements OnModuleInit, OnModuleDestroy {
@@ -18,27 +19,33 @@ export class JobsProcessor implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   onModuleInit() {
-    const connection = {
-      host: this.configService.get('REDIS_HOST', 'localhost'),
-      port: Number(this.configService.get('REDIS_PORT', 6379)),
-    };
+    const connection = getRedisConnection(this.configService);
+    if (!connection) {
+      this.logger.warn('Redis not configured — skipping alert worker.');
+      return;
+    }
 
-    this.worker = new Worker(
-      'alerts',
-      async () => {
-        await this.runExpirationChecks();
-      },
-      { connection },
-    );
+    try {
+      this.worker = new Worker(
+        'alerts',
+        async () => {
+          await this.runExpirationChecks();
+        },
+        { connection },
+      );
 
-    this.events = new QueueEvents('alerts', { connection });
-    this.worker.on('completed', () => this.logger.log('Processed expiration alert job.'));
-    this.worker.on('failed', (_job, error) => this.logger.error('Expiration alert job failed', error));
+      this.events = new QueueEvents('alerts', { connection });
+      this.worker.on('completed', () => this.logger.log('Processed expiration alert job.'));
+      this.worker.on('failed', (_job, error) => this.logger.error('Expiration alert job failed', error));
+      this.worker.on('error', (error) => this.logger.error(`Alert worker error: ${error.message}`));
+    } catch (error) {
+      this.logger.error(`Alert worker disabled due to Redis error: ${(error as Error).message}`);
+    }
   }
 
   async onModuleDestroy() {
-    await this.worker?.close();
-    await this.events?.close();
+    await this.worker?.close().catch(() => undefined);
+    await this.events?.close().catch(() => undefined);
   }
 
   async runExpirationChecks() {
@@ -59,7 +66,10 @@ export class JobsProcessor implements OnModuleInit, OnModuleDestroy {
           { label: `${pilot.name} medical`, date: pilot.medicalExpiresAt },
           { label: `${pilot.name} recurrent training`, date: pilot.recurrentTrainingDue },
           { label: `${pilot.name} flight review`, date: pilot.flightReviewDue },
-          ...pilot.certifications.map((cert) => ({ label: `${pilot.name} ${cert.type}`, date: cert.expiresAt })),
+          ...pilot.certifications.map((cert) => ({
+            label: `${pilot.name} ${cert.type}`,
+            date: cert.expiresAt,
+          })),
         ];
         return items
           .map((item) => ({ ...item, days: calculateDaysUntil(item.date) }))
@@ -75,7 +85,11 @@ export class JobsProcessor implements OnModuleInit, OnModuleDestroy {
         .filter((item) => item.days !== null && item.days <= 90);
 
       const documentAlerts = organization.documents
-        .map((document) => ({ label: `${document.category}: ${document.name}`, date: document.expiresAt, days: calculateDaysUntil(document.expiresAt) }))
+        .map((document) => ({
+          label: `${document.category}: ${document.name}`,
+          date: document.expiresAt,
+          days: calculateDaysUntil(document.expiresAt),
+        }))
         .filter((item) => item.days !== null && item.days <= 90);
 
       const maintenanceAlerts = organization.maintenance
@@ -86,7 +100,12 @@ export class JobsProcessor implements OnModuleInit, OnModuleDestroy {
         }))
         .filter((item) => item.days !== null && item.days <= 90);
 
-      const alerts = [...pilotAlerts, ...authorizationAlerts, ...documentAlerts, ...maintenanceAlerts]
+      const alerts = [
+        ...pilotAlerts,
+        ...authorizationAlerts,
+        ...documentAlerts,
+        ...maintenanceAlerts,
+      ]
         .filter((item) => item.days !== null)
         .sort((a, b) => (a.days as number) - (b.days as number));
 
@@ -110,7 +129,11 @@ export class JobsProcessor implements OnModuleInit, OnModuleDestroy {
 
       await Promise.all(
         organization.users.map((user) =>
-          this.emailService.sendAlertEmail(user.email, `${organization.name} drone compliance alerts`, html),
+          this.emailService.sendAlertEmail(
+            user.email,
+            `${organization.name} drone compliance alerts`,
+            html,
+          ),
         ),
       );
     }

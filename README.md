@@ -106,3 +106,4 @@ Backend values are documented in `backend/.env.example`:
 - Rate limiting is enabled globally; auth endpoints have tighter limits.
 - CORS is restricted to `FRONTEND_URL` (plus local Vite defaults).
 - Backend Docker image installs OpenSSL and keeps Alpine libssl compatibility symlinks so Prisma engines can detect `openssl-3.0.x` on Alpine 3.21+. Local `DATABASE_URL` uses `sslmode=disable` because Compose Postgres has no TLS.
+- Railway: set the service root to `backend`. Start command is `npm run start:migrate` (migrate then listen on `0.0.0.0:$PORT`). Health check: `/health`. Redis is optional — without `REDIS_URL` / `REDIS_HOST`, alert jobs are skipped so boot is not blocked.
