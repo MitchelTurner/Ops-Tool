@@ -98,9 +98,11 @@ Backend values are documented in `backend/.env.example`:
 
 ## Notes
 
+- Prisma is used at **runtime** for all database queries (not only migrations). The NestJS API instantiates `PrismaService` on boot and every request path that touches Postgres goes through it.
 - Mutating endpoints require OWNER or ADMIN; VIEWER is read-only. Flight soft-delete is OWNER-only.
 - Organization `plan` is managed by Stripe webhooks — it cannot be set via the org update API.
 - Uploaded files are stored under `backend/uploads` and served only through authenticated `/api/documents/:id/download`.
 - Flight logs are append-only; use amendments for corrections and soft-delete (with reason) for removal.
 - Rate limiting is enabled globally; auth endpoints have tighter limits.
 - CORS is restricted to `FRONTEND_URL` (plus local Vite defaults).
+- Backend Docker image installs OpenSSL and keeps Alpine libssl compatibility symlinks so Prisma engines can detect `openssl-3.0.x` on Alpine 3.21+. Local `DATABASE_URL` uses `sslmode=disable` because Compose Postgres has no TLS.
