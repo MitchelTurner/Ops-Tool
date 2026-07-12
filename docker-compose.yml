@@ -24,7 +24,8 @@ services:
   backend:
     build: ./backend
     environment:
-      DATABASE_URL: postgresql://opsdrone:opsdrone@postgres:5432/opsdrone?schema=public
+      # sslmode=disable: local Postgres has no TLS; avoids Prisma engine TLS negotiation issues in containers.
+      DATABASE_URL: postgresql://opsdrone:opsdrone@postgres:5432/opsdrone?schema=public&sslmode=disable
       REDIS_HOST: redis
       REDIS_PORT: 6379
       JWT_SECRET: ${JWT_SECRET:-dev-only-change-me}
